@@ -30,16 +30,25 @@
   function playerCard(player, rank = null) {
     const stats = player.stats || {};
     const custom = player.customization || {};
+    const avatar = avatarMarkup(player);
     return `
       <article class="directory-card" style="--card-color: ${custom.color || "#00f5ff"}">
-        <div class="directory-rank">${rank ? `#${rank}` : custom.symbol || "X"}</div>
+        <div class="directory-rank">${rank ? `#${rank}` : avatar}</div>
         <div>
-          <h3>${escapeHtml(player.username)}</h3>
+          <h3>${escapeHtml(player.username)} <span class="status-pill ${player.online ? "online" : "offline"}">${player.online ? "Online" : "Offline"}</span></h3>
           <p>${escapeHtml(custom.title || "Local arcade player")}</p>
-          <span>${stats.elo || 1000} Elo · ${stats.matchesWon || 0} victoires · ${stats.boxesCaptured || 0} carrés</span>
+          <span>${stats.elo || 1000} Elo · ${stats.matchesWon || 0} parties gagnées · ${stats.roundsWon || 0} manches · ${stats.pointsWon || stats.boxesCaptured || 0} points</span>
         </div>
       </article>
     `;
+  }
+
+  function avatarMarkup(user) {
+    const custom = user?.customization || {};
+    if (custom.avatar) {
+      return `<img class="avatar-img" src="${escapeHtml(custom.avatar)}" alt="">`;
+    }
+    return `<span>${escapeHtml(custom.symbol || user?.username?.slice(0, 1) || "X")}</span>`;
   }
 
   function escapeHtml(value) {
@@ -107,7 +116,7 @@
 
   async function renderProfile() {
     if (!profileRoot) return;
-    const { user } = await api("/api/me");
+    const { user, eloHistory = [] } = await api("/api/me");
     if (!user) {
       profileRoot.innerHTML = `
         <section class="rules-card">
@@ -122,28 +131,49 @@
     const stats = user.stats || {};
     const custom = user.customization || {};
     profileRoot.innerHTML = `
-      <section class="rules-card profile-card">
-        <div class="page-heading">
+      <section class="profile-hero-card">
+        <div class="profile-cover" style="--profile-color: ${custom.color || "#2dd4bf"}">
+          <div class="profile-avatar">
+            ${avatarMarkup(user)}
+            <span class="profile-status ${user.online ? "online" : "offline"}"></span>
+          </div>
           <div>
             <p class="eyebrow">Player profile</p>
             <h1>${escapeHtml(user.username)} <span>${escapeHtml(custom.symbol || "X")}</span></h1>
-            <p class="page-copy">${escapeHtml(custom.title || "Local arcade player")}</p>
+            <p class="page-copy">${escapeHtml(custom.title || "Local arcade player")} · ${user.online ? "En ligne" : "Hors ligne"}</p>
           </div>
-          <span class="profile-orb" style="--profile-color: ${custom.color || "#2dd4bf"}"></span>
+          <div class="elo-badge">
+            <span>Elo</span>
+            <strong>${stats.elo || 1000}</strong>
+          </div>
         </div>
-        <div class="stats-grid profile-stats">
-          ${statLine("Matchs", stats.matchesPlayed || 0)}
-          ${statLine("Victoires", stats.matchesWon || 0)}
-          ${statLine("Manches", stats.roundsWon || 0)}
-          ${statLine("Carrés", stats.boxesCaptured || 0)}
-          ${statLine("Elo local", stats.elo || 1000)}
+
+        <div class="profile-layout">
+          <div class="profile-main">
+            <div class="stats-grid profile-stats">
+              ${statLine("Parties jouées", stats.matchesPlayed || 0)}
+              ${statLine("Parties gagnées", stats.matchesWon || 0)}
+              ${statLine("Manches gagnées", stats.roundsWon || 0)}
+              ${statLine("Points gagnés", stats.pointsWon || stats.boxesCaptured || 0)}
+              ${statLine("Peak Elo", stats.peakElo || stats.elo || 1000)}
+            </div>
+            <section class="elo-panel">
+              <div class="leaderboard-title">
+                <h2>Courbe Elo</h2>
+                <span class="replay-expiry">${eloHistory.length} points</span>
+              </div>
+              ${renderEloChart(eloHistory)}
+            </section>
+          </div>
+          <form class="profile-form profile-custom-panel" data-custom-form>
+            <h2>Custom</h2>
+            <label class="field"><span>Couleur favorite</span><input name="color" type="color" value="${custom.color || "#2dd4bf"}"></label>
+            <label class="field"><span>Symbole</span><input name="symbol" maxlength="4" value="${escapeHtml(custom.symbol || "X")}"></label>
+            <label class="field"><span>Titre profil</span><input name="title" maxlength="40" value="${escapeHtml(custom.title || "Local arcade player")}"></label>
+            <label class="field"><span>Avatar URL</span><input name="avatar" maxlength="300" value="${escapeHtml(custom.avatar || "")}" placeholder="https://..."></label>
+            <button class="primary" type="submit">Sauver la custom</button>
+          </form>
         </div>
-        <form class="profile-form" data-custom-form>
-          <label class="field"><span>Couleur favorite</span><input name="color" type="color" value="${custom.color || "#2dd4bf"}"></label>
-          <label class="field"><span>Symbole</span><input name="symbol" maxlength="4" value="${escapeHtml(custom.symbol || "X")}"></label>
-          <label class="field"><span>Titre profil</span><input name="title" maxlength="40" value="${escapeHtml(custom.title || "Local arcade player")}"></label>
-          <button class="primary" type="submit">Sauver la custom</button>
-        </form>
       </section>
     `;
 
@@ -156,10 +186,37 @@
           color: form.get("color"),
           symbol: form.get("symbol"),
           title: form.get("title"),
+          avatar: form.get("avatar"),
         }),
       });
       renderProfile();
     });
+  }
+
+  function renderEloChart(points) {
+    const safePoints = Array.isArray(points) && points.length ? points : [{ elo: 1000 }, { elo: 1000 }];
+    const values = safePoints.map((point) => Number(point.elo) || 1000);
+    const min = Math.min(...values) - 24;
+    const max = Math.max(...values) + 24;
+    const range = Math.max(1, max - min);
+    const width = 520;
+    const height = 180;
+    const coords = values.map((value, index) => {
+      const x = values.length === 1 ? width / 2 : (index / (values.length - 1)) * width;
+      const y = height - ((value - min) / range) * height;
+      return `${x.toFixed(1)},${y.toFixed(1)}`;
+    });
+    const last = values[values.length - 1];
+    return `
+      <div class="elo-chart">
+        <svg viewBox="0 0 ${width} ${height}" role="img" aria-label="Courbe Elo">
+          <polyline class="elo-grid-line" points="0,${height - 28} ${width},${height - 28}"></polyline>
+          <polyline class="elo-line" points="${coords.join(" ")}"></polyline>
+          ${coords.map((coord) => `<circle class="elo-dot" cx="${coord.split(",")[0]}" cy="${coord.split(",")[1]}" r="4"></circle>`).join("")}
+        </svg>
+        <strong>${last} Elo</strong>
+      </div>
+    `;
   }
 
   async function renderPlayers() {
@@ -240,7 +297,7 @@
       <div class="mini-stats">
         <span>${stats.elo || 1000} Elo</span>
         <span>${stats.matchesWon || 0} victoires</span>
-        <span>${stats.boxesCaptured || 0} carrés</span>
+        <span>${stats.pointsWon || stats.boxesCaptured || 0} points</span>
       </div>
     `;
   }

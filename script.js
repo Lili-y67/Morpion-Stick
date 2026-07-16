@@ -324,6 +324,21 @@ function claimEdge(key) {
   if (state.locked) return;
   const edge = state.edges.get(key);
   if (!edge || edge.owner) return;
+
+  if (hasMandatoryCapture() && !wouldCompleteAnyBox(edge)) {
+    if (isAiTurn()) {
+      const forcedMove = pickMandatoryCaptureEdge();
+      if (forcedMove && forcedMove !== key) {
+        claimEdge(forcedMove);
+      }
+      return;
+    }
+    showToast("Capture obligatoire : ferme une case disponible.");
+    window.alert("Capture obligatoire : tu dois remplir une case si c'est possible.");
+    startTurnTimer();
+    return;
+  }
+
   clearTurnDelay();
 
   if (!state.hasFirstMove) {
@@ -376,6 +391,36 @@ function collectCompletedBoxes(edge) {
     .filter((box) => box && !box.owner && isBoxClosed(box.row, box.col));
 }
 
+function hasMandatoryCapture() {
+  return [...state.edges.values()].some((edge) => !edge.owner && wouldCompleteAnyBox(edge));
+}
+
+function wouldCompleteAnyBox(edge) {
+  const candidates = [];
+  if (edge.kind === "h") {
+    candidates.push([edge.row - 1, edge.col], [edge.row, edge.col]);
+  } else {
+    candidates.push([edge.row, edge.col - 1], [edge.row, edge.col]);
+  }
+
+  return candidates.some(([row, col]) => {
+    const box = state.boxes.get(boxKey(row, col));
+    return box && !box.owner && wouldCloseBox(row, col, edge);
+  });
+}
+
+function wouldCloseBox(row, col, pendingEdge) {
+  return [
+    edgeKey("h", row, col),
+    edgeKey("h", row + 1, col),
+    edgeKey("v", row, col),
+    edgeKey("v", row, col + 1),
+  ].every((key) => {
+    const edge = state.edges.get(key);
+    return edge?.owner || edge === pendingEdge;
+  });
+}
+
 function isBoxClosed(row, col) {
   return [
     edgeKey("h", row, col),
@@ -419,7 +464,11 @@ function scheduleAiMove(delay = 460) {
   renderHeader();
   setTimeout(() => {
     state.locked = false;
-    const move = window.MorpionStickAI?.chooseMove(buildAiSnapshot());
+    let move = window.MorpionStickAI?.chooseMove(buildAiSnapshot());
+    const chosenEdge = move ? state.edges.get(move) : null;
+    if (move && hasMandatoryCapture() && (!chosenEdge || !wouldCompleteAnyBox(chosenEdge))) {
+      move = pickMandatoryCaptureEdge();
+    }
     if (move) {
       claimEdge(move);
     }
@@ -427,11 +476,18 @@ function scheduleAiMove(delay = 460) {
 }
 
 function pickRandomAvailableEdge() {
+  const forcedMove = pickMandatoryCaptureEdge();
+  if (forcedMove) return forcedMove;
   const available = [...state.edges.entries()]
     .filter(([, edge]) => !edge.owner)
     .map(([key]) => key);
   if (available.length === 0) return null;
   return available[Math.floor(Math.random() * available.length)];
+}
+
+function pickMandatoryCaptureEdge() {
+  const entry = [...state.edges.entries()].find(([, edge]) => !edge.owner && wouldCompleteAnyBox(edge));
+  return entry ? entry[0] : null;
 }
 
 function buildAiSnapshot() {

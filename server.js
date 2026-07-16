@@ -62,6 +62,7 @@ function defaultStats() {
     matchesWon: 0,
     matchesLost: 0,
     roundsWon: 0,
+    pointsWon: 0,
     boxesCaptured: 0,
     elo: 1000,
     peakElo: 1000,
@@ -69,7 +70,7 @@ function defaultStats() {
 }
 
 function defaultCustomization() {
-  return { color: "#2dd4bf", symbol: "X", title: "Local arcade player" };
+  return { color: "#2dd4bf", symbol: "X", title: "Local arcade player", avatar: "" };
 }
 
 function hashPassword(password, salt = crypto.randomBytes(16).toString("hex")) {
@@ -84,20 +85,47 @@ function verifyPassword(password, user) {
 
 function publicUser(user) {
   if (!user) return null;
+  const stats = ensureStats(user);
   return {
     id: user.id,
     username: user.username,
     provider: user.provider || "local",
     createdAt: user.createdAt,
-    stats: user.stats || defaultStats(),
+    online: isUserOnline(user.id),
+    stats,
     customization: user.customization || defaultCustomization(),
   };
 }
 
 function ensureStats(user) {
   user.stats = { ...defaultStats(), ...(user.stats || {}) };
+  user.stats.pointsWon = user.stats.pointsWon || user.stats.boxesCaptured || 0;
   user.stats.peakElo = Math.max(user.stats.peakElo || 1000, user.stats.elo || 1000);
   return user.stats;
+}
+
+function isUserOnline(userId) {
+  const now = Date.now();
+  return [...sessions.values()].some((session) => session.userId === userId && session.expiresAt > now);
+}
+
+function eloHistoryForUser(db, user) {
+  const matches = db.matches
+    .filter((match) => match.userId === user.id)
+    .slice()
+    .reverse();
+  const points = [{ label: "Départ", elo: 1000 }];
+  matches.forEach((match, index) => {
+    points.push({
+      label: `M${index + 1}`,
+      elo: match.eloAfter || user.stats?.elo || 1000,
+      won: Boolean(match.userWon),
+    });
+  });
+  if (points.length === 1) {
+    points.push({ label: "Actuel", elo: ensureStats(user).elo });
+  }
+  return points.slice(-12);
 }
 
 function publicQueueUser(user) {
@@ -105,6 +133,7 @@ function publicQueueUser(user) {
   return {
     id: user.id,
     username: user.username,
+    online: isUserOnline(user.id),
     elo: stats.elo,
     customization: user.customization || defaultCustomization(),
   };
@@ -288,7 +317,21 @@ async function handleApi(req, res, pathname) {
   if (method === "GET" && pathname === "/api/me") {
     const userId = getSessionUserId(req);
     const db = await readDb();
-    json(res, 200, { user: publicUser(db.users.find((item) => item.id === userId)) });
+    const user = db.users.find((item) => item.id === userId);
+    json(res, 200, { user: publicUser(user), eloHistory: user ? eloHistoryForUser(db, user) : [] });
+    return;
+  }
+
+  if (method === "GET" && pathname === "/api/me/history") {
+    const context = await requireNativeUser(req, res);
+    if (!context) return;
+    const matches = context.db.matches
+      .filter((match) => match.userId === context.user.id)
+      .slice(0, 12);
+    json(res, 200, {
+      eloHistory: eloHistoryForUser(context.db, context.user),
+      matches,
+    });
     return;
   }
 
@@ -339,6 +382,7 @@ async function handleApi(req, res, pathname) {
       color: cleanHex(body.color, context.user.customization?.color),
       symbol: cleanSymbol(body.symbol || context.user.customization?.symbol),
       title: String(body.title || context.user.customization?.title || "Local arcade player").trim().slice(0, 40),
+      avatar: String(body.avatar || context.user.customization?.avatar || "").trim().slice(0, 300),
     };
     await writeDb(context.db);
     json(res, 200, { user: publicUser(context.user) });
@@ -407,6 +451,7 @@ async function handleApi(req, res, pathname) {
     context.user.stats.matchesLost += userWon ? 0 : 1;
     context.user.stats.roundsWon += roundsWon;
     context.user.stats.boxesCaptured += boxesCaptured;
+    context.user.stats.pointsWon += boxesCaptured;
     context.db.matches.unshift({
       id: crypto.randomUUID(),
       userId: context.user.id,
