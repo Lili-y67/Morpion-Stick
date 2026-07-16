@@ -4,6 +4,12 @@
   const profileRoot = document.querySelector("[data-profile-root]");
   const playersRoot = document.querySelector("[data-players-root]");
   const leaderboardRoot = document.querySelector("[data-leaderboard-root]");
+  const homeRoot = document.querySelector("[data-home-root]");
+  const queueStatus = document.querySelector("[data-queue-status]");
+  const queueMessage = document.querySelector("[data-queue-message]");
+  const homeUser = document.querySelector("[data-home-user]");
+  const matchBanner = document.querySelector("[data-match-banner]");
+  let queuePollTimer = null;
 
   async function api(path, options = {}) {
     const response = await fetch(path, {
@@ -50,7 +56,7 @@
     try {
       const { user } = await api("/api/me");
       nav.innerHTML = `
-        <a href="/">Game</a>
+        <a href="/">Accueil</a>
         <a href="/players.html">Joueurs</a>
         <a href="/leaderboard.html">Leaderboard</a>
         ${user ? `<a href="/profile.html">Profil</a><button type="button" data-logout>Déconnexion</button>` : `<a href="/login.html">Login</a>`}
@@ -61,7 +67,7 @@
       });
     } catch {
       nav.innerHTML = `
-        <a href="/">Game</a>
+        <a href="/">Accueil</a>
         <a href="/players.html">Joueurs</a>
         <a href="/leaderboard.html">Leaderboard</a>
         <a href="/login.html">Login</a>
@@ -172,8 +178,130 @@
       : `<div class="leaderboard-placeholder"><strong>Classement en attente</strong><p>Connecte-toi et termine des matchs pour alimenter le leaderboard local.</p></div>`;
   }
 
+  function renderQueueStatus(queue) {
+    if (!queueStatus) return;
+    const waiting = queue.waiting || [];
+    const currentUserId = queue.user?.id;
+    const isWaiting = waiting.some((player) => player.id === currentUserId);
+    const match = queue.activeMatch;
+
+    if (match) {
+      queueStatus.innerHTML = `
+        <strong>Match trouvé</strong>
+        <span>${escapeHtml(match.players.map((player) => player.username).join(" vs "))}</span>
+        <a class="panel-link" href="/game.html?match=${encodeURIComponent(match.id)}">Entrer dans la game</a>
+      `;
+      return;
+    }
+
+    queueStatus.innerHTML = `
+      <strong>${waiting.length} joueur${waiting.length > 1 ? "s" : ""} en attente</strong>
+      <span>${isWaiting ? "Tu es dans la queue. On attend un adversaire." : "Rejoins la queue pour lancer une partie online."}</span>
+      ${waiting.length ? `<small>${waiting.map((player) => escapeHtml(player.username)).join(" · ")}</small>` : ""}
+    `;
+  }
+
+  async function refreshQueue() {
+    if (!homeRoot) return;
+    try {
+      const queue = await api("/api/queue/status");
+      renderQueueStatus(queue);
+      renderHomeUser(queue.user);
+      if (queue.activeMatch) {
+        window.location.href = `/game.html?match=${encodeURIComponent(queue.activeMatch.id)}`;
+      }
+    } catch (error) {
+      if (queueStatus) {
+        queueStatus.innerHTML = `<strong>Queue indisponible</strong><span>${escapeHtml(error.message)}</span>`;
+      }
+    }
+  }
+
+  function renderHomeUser(user) {
+    if (!homeUser) return;
+    if (!user) {
+      homeUser.innerHTML = `
+        <h2>Profil joueur</h2>
+        <p class="leaderboard-note">Connecte-toi pour sauvegarder ton Elo, tes stats et ta customisation.</p>
+        <a class="panel-link" href="/login.html">Se connecter</a>
+      `;
+      return;
+    }
+    const stats = user.stats || {};
+    const custom = user.customization || {};
+    homeUser.innerHTML = `
+      <div class="leaderboard-title">
+        <div>
+          <h2>${escapeHtml(user.username)}</h2>
+          <p class="leaderboard-note">${escapeHtml(custom.title || "Local arcade player")}</p>
+        </div>
+        <span class="profile-orb mini-orb" style="--profile-color: ${custom.color || "#2dd4bf"}"></span>
+      </div>
+      <div class="mini-stats">
+        <span>${stats.elo || 1000} Elo</span>
+        <span>${stats.matchesWon || 0} victoires</span>
+        <span>${stats.boxesCaptured || 0} carrés</span>
+      </div>
+    `;
+  }
+
+  function setupQueue() {
+    if (!homeRoot) return;
+    document.querySelector("[data-queue-join]")?.addEventListener("click", async () => {
+      try {
+        const queue = await api("/api/queue/join", { method: "POST" });
+        queueMessage.textContent = queue.activeMatch ? "Match trouvé." : "Tu es dans la queue.";
+        renderQueueStatus(queue);
+        if (queue.activeMatch) {
+          window.location.href = `/game.html?match=${encodeURIComponent(queue.activeMatch.id)}`;
+        }
+      } catch (error) {
+        queueMessage.innerHTML = `${escapeHtml(error.message)} <a href="/login.html">Login</a>`;
+      }
+    });
+
+    document.querySelector("[data-queue-cancel]")?.addEventListener("click", async () => {
+      try {
+        const queue = await api("/api/queue/leave", { method: "POST" });
+        queueMessage.textContent = "Queue quittée.";
+        renderQueueStatus(queue);
+      } catch (error) {
+        queueMessage.textContent = error.message;
+      }
+    });
+
+    refreshQueue();
+    queuePollTimer = window.setInterval(refreshQueue, 2500);
+    window.addEventListener("pagehide", () => window.clearInterval(queuePollTimer));
+  }
+
+  async function setupGameBanner() {
+    if (!matchBanner) return;
+    const matchId = new URLSearchParams(window.location.search).get("match");
+    if (!matchId) {
+      matchBanner.hidden = false;
+      return;
+    }
+    try {
+      const { match } = await api(`/api/matches/${encodeURIComponent(matchId)}`);
+      matchBanner.hidden = false;
+      matchBanner.innerHTML = `
+        <strong>Match online préparé</strong>
+        <span>${escapeHtml(match.players.map((player) => `${player.username} (${player.elo} Elo)`).join(" vs "))}</span>
+      `;
+    } catch {
+      matchBanner.hidden = false;
+      matchBanner.innerHTML = `
+        <strong>Match introuvable</strong>
+        <span>Retourne dans la queue pour lancer une nouvelle game.</span>
+      `;
+    }
+  }
+
   renderNav();
   setupLogin();
+  setupQueue();
+  setupGameBanner();
   renderProfile().catch(() => {});
   renderPlayers().catch(() => {});
   renderLeaderboard().catch(() => {});

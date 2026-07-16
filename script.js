@@ -1,6 +1,7 @@
 const SYMBOLS = ["X", "O", "★", "◆", "●", "▲", "✚", "✦", "🔥", "⚡", "👑", "💎", "🍀", "🎯", "🚀", "🌙"];
 const REPLAY_KEY = "morpion-stick-replays";
 const REPLAY_TTL_MS = 5 * 60 * 1000;
+const CURRENT_MATCH_ID = new URLSearchParams(window.location.search).get("match");
 const COLOR_PALETTES = [
   "#2dd4bf",
   "#f97316",
@@ -504,6 +505,7 @@ function submitFinishedMatch() {
   const p1 = state.players[1].rounds;
   const p2 = state.players[2].rounds;
   const payload = {
+    matchId: CURRENT_MATCH_ID,
     userWon: p1 > p2,
     roundsWon: p1,
     boxesCaptured: state.players[1].boxes,

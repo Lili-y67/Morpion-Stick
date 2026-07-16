@@ -12,6 +12,8 @@ const DATA_DIR = path.isAbsolute(configuredDataDir)
 const DB_FILE = path.join(DATA_DIR, "users.json");
 const STATIC_DIR = __dirname;
 const sessions = new Map();
+const queue = [];
+const activeMatches = new Map();
 
 function emptyDb() {
   return { users: [], matches: [] };
@@ -55,7 +57,15 @@ function cleanSymbol(value) {
 }
 
 function defaultStats() {
-  return { matchesPlayed: 0, matchesWon: 0, roundsWon: 0, boxesCaptured: 0, elo: 1000 };
+  return {
+    matchesPlayed: 0,
+    matchesWon: 0,
+    matchesLost: 0,
+    roundsWon: 0,
+    boxesCaptured: 0,
+    elo: 1000,
+    peakElo: 1000,
+  };
 }
 
 function defaultCustomization() {
@@ -82,6 +92,72 @@ function publicUser(user) {
     stats: user.stats || defaultStats(),
     customization: user.customization || defaultCustomization(),
   };
+}
+
+function ensureStats(user) {
+  user.stats = { ...defaultStats(), ...(user.stats || {}) };
+  user.stats.peakElo = Math.max(user.stats.peakElo || 1000, user.stats.elo || 1000);
+  return user.stats;
+}
+
+function publicQueueUser(user) {
+  const stats = ensureStats(user);
+  return {
+    id: user.id,
+    username: user.username,
+    elo: stats.elo,
+    customization: user.customization || defaultCustomization(),
+  };
+}
+
+function calculateElo(playerElo, opponentElo, score) {
+  const expected = 1 / (1 + (10 ** ((opponentElo - playerElo) / 400)));
+  return Math.round(playerElo + 32 * (score - expected));
+}
+
+function removeFromQueue(userId) {
+  const index = queue.findIndex((entry) => entry.userId === userId);
+  if (index >= 0) queue.splice(index, 1);
+}
+
+function findActiveMatchForUser(userId) {
+  return [...activeMatches.values()].find((match) => match.playerIds.includes(userId) && match.status !== "finished") || null;
+}
+
+async function queuePayload(db, user = null) {
+  const waiting = queue
+    .map((entry) => db.users.find((item) => item.id === entry.userId))
+    .filter(Boolean)
+    .map(publicQueueUser);
+  return {
+    user: publicUser(user),
+    waiting,
+    activeMatch: user ? publicMatch(findActiveMatchForUser(user.id), db) : null,
+  };
+}
+
+function publicMatch(match, db) {
+  if (!match) return null;
+  return {
+    id: match.id,
+    status: match.status,
+    createdAt: match.createdAt,
+    players: match.playerIds
+      .map((id) => db.users.find((user) => user.id === id))
+      .filter(Boolean)
+      .map(publicQueueUser),
+  };
+}
+
+function createQueuedMatch(firstUserId, secondUserId) {
+  const match = {
+    id: crypto.randomUUID(),
+    playerIds: [firstUserId, secondUserId],
+    status: "ready",
+    createdAt: new Date().toISOString(),
+  };
+  activeMatches.set(match.id, match);
+  return match;
 }
 
 function json(res, status, data, headers = {}) {
@@ -216,6 +292,45 @@ async function handleApi(req, res, pathname) {
     return;
   }
 
+  if (method === "GET" && pathname === "/api/queue/status") {
+    const userId = getSessionUserId(req);
+    const db = await readDb();
+    const user = db.users.find((item) => item.id === userId);
+    json(res, 200, await queuePayload(db, user));
+    return;
+  }
+
+  if (method === "POST" && pathname === "/api/queue/join") {
+    const context = await requireNativeUser(req, res);
+    if (!context) return;
+    const existingMatch = findActiveMatchForUser(context.user.id);
+    if (existingMatch) {
+      json(res, 200, await queuePayload(context.db, context.user));
+      return;
+    }
+
+    removeFromQueue(context.user.id);
+    const opponentEntry = queue.find((entry) => entry.userId !== context.user.id);
+    if (opponentEntry) {
+      removeFromQueue(opponentEntry.userId);
+      createQueuedMatch(opponentEntry.userId, context.user.id);
+      json(res, 200, await queuePayload(context.db, context.user));
+      return;
+    }
+
+    queue.push({ userId: context.user.id, joinedAt: Date.now() });
+    json(res, 200, await queuePayload(context.db, context.user));
+    return;
+  }
+
+  if (method === "POST" && pathname === "/api/queue/leave") {
+    const context = await requireNativeUser(req, res);
+    if (!context) return;
+    removeFromQueue(context.user.id);
+    json(res, 200, await queuePayload(context.db, context.user));
+    return;
+  }
+
   if (method === "PATCH" && pathname === "/api/me/customization") {
     const context = await requireNativeUser(req, res);
     if (!context) return;
@@ -249,6 +364,18 @@ async function handleApi(req, res, pathname) {
     return;
   }
 
+  if (method === "GET" && pathname.startsWith("/api/matches/")) {
+    const matchId = decodeURIComponent(pathname.replace("/api/matches/", ""));
+    const db = await readDb();
+    const match = activeMatches.get(matchId);
+    if (!match) {
+      json(res, 404, { error: "Match introuvable." });
+      return;
+    }
+    json(res, 200, { match: publicMatch(match, db) });
+    return;
+  }
+
   if (method === "POST" && pathname === "/api/matches") {
     const context = await requireNativeUser(req, res);
     if (!context) return;
@@ -256,21 +383,46 @@ async function handleApi(req, res, pathname) {
     const userWon = Boolean(body.userWon);
     const boxesCaptured = Math.max(0, Number.parseInt(body.boxesCaptured, 10) || 0);
     const roundsWon = Math.max(0, Number.parseInt(body.roundsWon, 10) || 0);
-    context.user.stats = context.user.stats || defaultStats();
+    const matchId = String(body.matchId || "");
+    const match = matchId ? activeMatches.get(matchId) : null;
+    const opponentId = match?.playerIds.find((id) => id !== context.user.id);
+    const opponent = opponentId ? context.db.users.find((user) => user.id === opponentId) : null;
+    const userStats = ensureStats(context.user);
+    const opponentStats = opponent ? ensureStats(opponent) : null;
+    const oldUserElo = userStats.elo;
+    const oldOpponentElo = opponentStats?.elo || 1000;
+
+    userStats.elo = calculateElo(oldUserElo, oldOpponentElo, userWon ? 1 : 0);
+    userStats.peakElo = Math.max(userStats.peakElo, userStats.elo);
+    if (opponentStats) {
+      opponentStats.elo = calculateElo(oldOpponentElo, oldUserElo, userWon ? 0 : 1);
+      opponentStats.peakElo = Math.max(opponentStats.peakElo, opponentStats.elo);
+      opponentStats.matchesPlayed += 1;
+      opponentStats.matchesWon += userWon ? 0 : 1;
+      opponentStats.matchesLost += userWon ? 1 : 0;
+    }
+
     context.user.stats.matchesPlayed += 1;
     context.user.stats.matchesWon += userWon ? 1 : 0;
+    context.user.stats.matchesLost += userWon ? 0 : 1;
     context.user.stats.roundsWon += roundsWon;
     context.user.stats.boxesCaptured += boxesCaptured;
-    context.user.stats.elo = Math.max(100, context.user.stats.elo + (userWon ? 18 : -8));
     context.db.matches.unshift({
       id: crypto.randomUUID(),
       userId: context.user.id,
+      matchId: match?.id || null,
       userWon,
       boxesCaptured,
       roundsWon,
-      opponent: String(body.opponent || "Local").slice(0, 40),
+      eloBefore: oldUserElo,
+      eloAfter: userStats.elo,
+      opponent: opponent?.username || String(body.opponent || "Local").slice(0, 40),
       createdAt: new Date().toISOString(),
     });
+    if (match) {
+      match.status = "finished";
+      match.finishedAt = new Date().toISOString();
+    }
     context.db.matches = context.db.matches.slice(0, 250);
     await writeDb(context.db);
     json(res, 201, { user: publicUser(context.user) });
