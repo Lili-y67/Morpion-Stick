@@ -539,11 +539,11 @@ h3 {
 
 .dot {
   position: absolute;
-  width: 14px;
-  height: 14px;
+  width: var(--dot-size, 12px);
+  height: var(--dot-size, 12px);
   border-radius: 50%;
-  background: var(--paper);
-  box-shadow: 0 0 0 4px rgba(0, 245, 255, .13), 0 0 14px var(--cyan);
+  background: #e7dfc8;
+  box-shadow: 0 0 0 3px rgba(0, 245, 255, .08), 0 0 8px rgba(0, 245, 255, .38);
   transform: translate(-50%, -50%);
   z-index: 3;
 }

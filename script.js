@@ -325,7 +325,7 @@ function claimEdge(key) {
   const edge = state.edges.get(key);
   if (!edge || edge.owner) return;
 
-  if (hasMandatoryCapture() && !wouldCompleteAnyBox(edge)) {
+  if (hasMandatoryCapture() && !wouldCompleteAnyBox(key)) {
     if (isAiTurn()) {
       const forcedMove = pickMandatoryCaptureEdge();
       if (forcedMove && forcedMove !== key) {
@@ -392,10 +392,19 @@ function collectCompletedBoxes(edge) {
 }
 
 function hasMandatoryCapture() {
-  return [...state.edges.values()].some((edge) => !edge.owner && wouldCompleteAnyBox(edge));
+  return [...state.edges.keys()].some((key) => {
+    const edge = state.edges.get(key);
+    return edge && !edge.owner && wouldCompleteAnyBox(key);
+  });
 }
 
-function wouldCompleteAnyBox(edge) {
+function wouldCompleteAnyBox(edgeOrKey) {
+  const edge = typeof edgeOrKey === "string" ? state.edges.get(edgeOrKey) : edgeOrKey;
+  const pendingKey = typeof edgeOrKey === "string"
+    ? edgeOrKey
+    : findEdgeKey(edgeOrKey);
+  if (!edge || edge.owner || !pendingKey) return false;
+
   const candidates = [];
   if (edge.kind === "h") {
     candidates.push([edge.row - 1, edge.col], [edge.row, edge.col]);
@@ -405,20 +414,22 @@ function wouldCompleteAnyBox(edge) {
 
   return candidates.some(([row, col]) => {
     const box = state.boxes.get(boxKey(row, col));
-    return box && !box.owner && wouldCloseBox(row, col, edge);
+    return box && !box.owner && wouldCloseBox(row, col, pendingKey);
   });
 }
 
-function wouldCloseBox(row, col, pendingEdge) {
+function wouldCloseBox(row, col, pendingKey) {
   return [
     edgeKey("h", row, col),
     edgeKey("h", row + 1, col),
     edgeKey("v", row, col),
     edgeKey("v", row, col + 1),
-  ].every((key) => {
-    const edge = state.edges.get(key);
-    return edge?.owner || edge === pendingEdge;
-  });
+  ].every((key) => key === pendingKey || Boolean(state.edges.get(key)?.owner));
+}
+
+function findEdgeKey(targetEdge) {
+  if (!targetEdge) return null;
+  return edgeKey(targetEdge.kind, targetEdge.row, targetEdge.col);
 }
 
 function isBoxClosed(row, col) {
@@ -466,7 +477,7 @@ function scheduleAiMove(delay = 460) {
     state.locked = false;
     let move = window.MorpionStickAI?.chooseMove(buildAiSnapshot());
     const chosenEdge = move ? state.edges.get(move) : null;
-    if (move && hasMandatoryCapture() && (!chosenEdge || !wouldCompleteAnyBox(chosenEdge))) {
+    if (move && hasMandatoryCapture() && (!chosenEdge || !wouldCompleteAnyBox(move))) {
       move = pickMandatoryCaptureEdge();
     }
     if (move) {
@@ -486,7 +497,7 @@ function pickRandomAvailableEdge() {
 }
 
 function pickMandatoryCaptureEdge() {
-  const entry = [...state.edges.entries()].find(([, edge]) => !edge.owner && wouldCompleteAnyBox(edge));
+  const entry = [...state.edges.entries()].find(([key, edge]) => !edge.owner && wouldCompleteAnyBox(key));
   return entry ? entry[0] : null;
 }
 
@@ -623,7 +634,9 @@ function renderBoard() {
   const edgeInset = state.size > 8 ? 6 : 9;
   const edgeThickness = state.size > 8 ? 9 : 12;
   const boxInset = state.size > 8 ? 10 : 18;
+  const dotSize = state.size > 8 ? 10 : 12;
   els.board.style.setProperty("--preview-color", state.players[state.activePlayer].color);
+  els.board.style.setProperty("--dot-size", `${dotSize}px`);
   els.board.innerHTML = "";
 
   state.boxes.forEach((box) => {
