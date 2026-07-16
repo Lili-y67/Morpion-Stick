@@ -1,0 +1,19 @@
+{
+  "name": "morpion-stick",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Morpion Stick arcade local avec base Express, profils et leaderboard.",
+  "main": "server.js",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "dev": "node server.js",
+    "start": "node server.js",
+    "check": "node --check server.js && node --check script.js && node --check site.js && node --check ia-script.js"
+  },
+  "dependencies": {
+    "express": "^4.19.2",
+    "express-session": "^1.18.0"
+  }
+}

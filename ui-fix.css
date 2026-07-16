@@ -1,0 +1,221 @@
+button,
+a.panel-link,
+input,
+select {
+  font-family: "Roboto Mono", Consolas, monospace !important;
+}
+
+button:not(.edge),
+a.panel-link {
+  appearance: none !important;
+  border: 1px solid var(--cyan) !important;
+  border-radius: 999px !important;
+  background:
+    linear-gradient(135deg, rgba(0, 245, 255, .18), rgba(108, 53, 255, .08) 45%, rgba(0, 245, 255, .04)) !important;
+  color: var(--cyan) !important;
+  text-shadow: 0 0 8px currentColor !important;
+  box-shadow:
+    inset 0 0 14px rgba(0, 245, 255, .22),
+    0 0 12px rgba(0, 245, 255, .18),
+    0 0 26px rgba(0, 245, 255, .08) !important;
+  cursor: pointer !important;
+}
+
+button:not(.edge):hover,
+a.panel-link:hover {
+  border-color: #fff !important;
+  filter: brightness(1.22) saturate(1.2) !important;
+  box-shadow:
+    inset 0 0 18px rgba(0, 245, 255, .34),
+    0 0 18px rgba(0, 245, 255, .35),
+    0 0 38px rgba(255, 44, 168, .18) !important;
+}
+
+input:not([type="color"]),
+select {
+  appearance: none !important;
+  width: 100% !important;
+  min-height: 40px !important;
+  border: 1px solid rgba(0, 245, 255, .55) !important;
+  border-radius: 999px !important;
+  background: rgba(3, 2, 10, .94) !important;
+  color: #fff !important;
+  padding: 0 13px !important;
+  box-shadow: inset 0 0 14px rgba(0, 245, 255, .10) !important;
+}
+
+select {
+  background:
+    linear-gradient(45deg, transparent 50%, var(--cyan) 50%) calc(100% - 18px) 50% / 6px 6px no-repeat,
+    linear-gradient(135deg, var(--cyan) 50%, transparent 50%) calc(100% - 13px) 50% / 6px 6px no-repeat,
+    rgba(3, 2, 10, .94) !important;
+  padding-right: 34px !important;
+}
+
+input[type="color"] {
+  appearance: none !important;
+  width: 100% !important;
+  min-height: 40px !important;
+  border: 1px solid rgba(0, 245, 255, .55) !important;
+  border-radius: 999px !important;
+  background: rgba(3, 2, 10, .94) !important;
+  padding: 4px !important;
+}
+
+.settings-block {
+  border: 1px solid rgba(0, 245, 255, .24) !important;
+  border-radius: 18px !important;
+  background:
+    linear-gradient(155deg, rgba(0, 245, 255, .08), transparent 45%),
+    rgba(5, 3, 14, .72) !important;
+}
+
+.preset,
+.primary,
+.round-actions button,
+.setup-actions button,
+.replay-button,
+a.panel-link {
+  display: inline-grid !important;
+  place-items: center !important;
+  min-height: 40px !important;
+  padding: 0 13px !important;
+  font-family: "Press Start 2P", monospace !important;
+  font-size: 9px !important;
+  text-align: center !important;
+}
+
+.preset-grid,
+.player-config {
+  display: grid !important;
+  grid-template-columns: 1fr !important;
+  gap: 9px !important;
+}
+
+.preset {
+  min-height: 54px !important;
+}
+
+.preset.active,
+.primary {
+  border-color: var(--yellow) !important;
+  background:
+    linear-gradient(135deg, rgba(255, 228, 77, .22), rgba(255, 44, 168, .10) 48%, rgba(255, 228, 77, .06)) !important;
+  color: var(--yellow) !important;
+  box-shadow:
+    inset 0 0 15px rgba(255, 228, 77, .26),
+    0 0 14px rgba(255, 228, 77, .22),
+    0 0 34px rgba(255, 44, 168, .14) !important;
+}
+
+.primary {
+  width: min(260px, 100%) !important;
+  justify-self: center !important;
+  margin-top: 4px !important;
+}
+
+.setup-actions {
+  gap: 18px !important;
+  justify-content: flex-start !important;
+}
+
+.setup-actions button {
+  min-width: 92px !important;
+}
+
+.apply-button {
+  width: min(295px, 100%) !important;
+  min-height: 46px !important;
+  margin: 12px auto 0 !important;
+  justify-self: center !important;
+  align-self: center !important;
+}
+
+.apply-button,
+.apply-button * {
+  text-align: center !important;
+}
+
+.apply-button.applied,
+.apply-button:disabled {
+  opacity: .55 !important;
+  cursor: default !important;
+  filter: grayscale(.35) brightness(.82) !important;
+  border-color: rgba(148, 163, 184, .8) !important;
+  color: #cbd5e1 !important;
+  background: rgba(51, 65, 85, .38) !important;
+  box-shadow: inset 0 0 12px rgba(148, 163, 184, .15) !important;
+}
+
+.grid-copyright {
+  margin: -2px 0 0 !important;
+  color: var(--muted) !important;
+  font-family: "Press Start 2P", monospace !important;
+  font-size: 7px !important;
+  line-height: 1.6 !important;
+  text-align: center !important;
+  opacity: .78 !important;
+}
+
+.stats-grid {
+  display: grid !important;
+  grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  gap: 9px !important;
+}
+
+.stats-grid article {
+  min-height: 76px !important;
+  padding: 10px !important;
+  border: 1px solid rgba(0, 245, 255, .24) !important;
+  border-radius: 14px !important;
+  background: rgba(5, 3, 14, .72) !important;
+}
+
+.leaderboard-title {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  gap: 12px !important;
+}
+
+.leaderboard-note,
+.empty-replay {
+  color: var(--muted) !important;
+  font-size: 13px !important;
+  line-height: 1.7 !important;
+}
+
+.edge {
+  border: 0 !important;
+  padding: 0 !important;
+  min-height: 0 !important;
+  background: rgba(122, 135, 162, .42) !important;
+  box-shadow: inset 0 0 10px rgba(255, 255, 255, .08) !important;
+}
+
+.edge:not(.claimed):hover {
+  background: var(--preview-color, var(--yellow)) !important;
+  box-shadow: 0 0 20px var(--preview-color, var(--yellow)) !important;
+}
+
+.edge.claimed {
+  background: var(--edge-color) !important;
+  color: var(--edge-color) !important;
+  box-shadow: 0 0 18px var(--edge-color) !important;
+}
+
+.field span,
+.hint,
+.stats-grid span,
+.replay-button span {
+  font-size: 8px !important;
+}
+
+input:not([type="color"]),
+select {
+  font-size: 16px !important;
+}
+
+.stats-grid strong {
+  font-size: 28px !important;
+}
